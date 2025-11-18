@@ -12,7 +12,7 @@ Each task is small, focused, and can be verified together.
 
 ### Task 1.1: Create Folder Structure
 **Objective**: Set up project directories
-**Status**: [ ] Not Started
+**Status**: [x] ✅ VERIFIED
 
 ```bash
 # Create these folders
@@ -31,7 +31,7 @@ mkdir -p checkpoints/{encoder,diffusion,full_model}
 
 ### Task 1.2: Install & Verify uv
 **Objective**: Setup package manager
-**Status**: [ ] Not Started
+**Status**: [x] ✅ VERIFIED
 
 ```bash
 # Install uv (if not done)
@@ -50,7 +50,7 @@ uv --version
 
 ### Task 1.3: Setup Virtual Environment
 **Objective**: Create venv and install dependencies
-**Status**: [ ] Not Started
+**Status**: [x] ✅ VERIFIED
 
 ```bash
 cd learn-ace-step
@@ -66,7 +66,7 @@ uv sync
 
 ### Task 1.4: Verify Mac Mini Setup
 **Objective**: Check MPS (Metal GPU) is available
-**Status**: [ ] Not Started
+**Status**: [x] ✅ VERIFIED
 
 ```bash
 # Check system specs
