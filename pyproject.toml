@@ -1,0 +1,117 @@
+[project]
+name = "nano-ace-step"
+version = "0.1.0"
+description = "Learning project: Nano version of ACE-Step music generation foundation model"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+    { name = "Learning Team", email = "learn@example.com" }
+]
+
+dependencies = [
+    # Core Deep Learning
+    "torch>=2.0.0",
+    "torchvision>=0.15.0",
+    "torchaudio>=2.0.0",
+
+    # Transformers & NLP for text encoding
+    "transformers>=4.30.0",
+    "tokenizers>=0.13.0",
+
+    # Datasets for data loading
+    "datasets>=2.10.0",
+
+    # Audio Processing & Analysis
+    "librosa>=0.10.0",
+    "soundfile>=0.12.0",
+
+    # Scientific Computing
+    "numpy>=1.24.0",
+    "scipy>=1.10.0",
+
+    # Progress bars and utilities
+    "tqdm>=4.65.0",
+    "pyyaml>=6.0",
+
+    # Configuration management
+    "omegaconf>=2.3.0",
+
+    # Inference & Interactive UI
+    "gradio>=3.40.0",
+
+    # Visualization
+    "matplotlib>=3.7.0",
+
+    # Logging and experiment tracking (optional but recommended)
+    "wandb>=0.15.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    # Testing
+    "pytest>=7.0.0",
+    "pytest-cov>=4.0.0",
+    "pytest-xdist>=3.0.0",
+
+    # Jupyter & Interactive Computing
+    "jupyter>=1.0.0",
+    "notebook>=7.0.0",
+    "ipython>=8.0.0",
+    "ipywidgets>=8.0.0",
+
+    # Code Quality
+    "black>=23.0.0",
+    "ruff>=0.1.0",
+    "mypy>=1.0.0",
+
+    # Documentation
+    "sphinx>=5.0.0",
+    "sphinx-rtd-theme>=1.2.0",
+]
+
+gpu = [
+    # For running on GPUs, install PyTorch with CUDA separately
+    # See docs/IMPLEMENTATION_PLAN.md section 1.2 for GPU setup
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.black]
+line-length = 100
+target-version = ["py310", "py311", "py312"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # Pyflakes
+    "I",    # isort
+    "C",    # flake8-comprehensions
+    "B",    # flake8-bugbear
+]
+ignore = [
+    "E501",  # line too long (handled by black)
+    "C901",  # function is too complex
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = "test_*.py"
+addopts = "-v --cov=src --cov-report=html"
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+check_untyped_defs = true
+
+[tool.uv]
+# Optional: Define which Python version this project uses
+python-version = "3.10"

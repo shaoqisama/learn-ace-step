@@ -1,0 +1,3 @@
+[submodule "ACE-Step"]
+	path = ACE-Step
+	url = https://github.com/ace-step/ACE-Step.git
