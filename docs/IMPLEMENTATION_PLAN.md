@@ -95,6 +95,192 @@ print(f'Device: {torch.device(\"mps\" if torch.backends.mps.is_available() else 
 
 **File**: `src/audio/encoder.py`
 
+---
+
+## 📊 Visual Guide: What Each Layer Does
+
+### Complete Flow Diagram
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ REAL AUDIO WAVEFORM (from speaker)                               │
+│ Shape: (batch=1, channels=1, length=160000 samples)             │
+│        └─ 1 sample  └─ mono  └─ 10 seconds at 16kHz             │
+└──────────────────────────────────────────────────────────────────┘
+                              ↓
+         ╔════════════════════════════════════════════════╗
+         ║  LAYER 1: Conv1d(1→16, stride=2)              ║
+         ║  ─────────────────────────────────            ║
+         ║  What: Slide 16 different filters over audio  ║
+         ║  Why:  Extract patterns (frequencies, etc)    ║
+         ║                                                ║
+         ║  Filter 1 might learn: Low frequencies        ║
+         ║  Filter 2 might learn: High frequencies       ║
+         ║  Filter 3-16: Other audio features            ║
+         ║                                                ║
+         ║  stride=2: Skip every other sample            ║
+         ║           (Compress: 160000 → 80000)          ║
+         ║                                                ║
+         ║  Input:  (1, 1,  160000)                      ║
+         ║  Output: (1, 16,  80000)   [activated w ReLU]║
+         ╚════════════════════════════════════════════════╝
+                              ↓
+         ╔════════════════════════════════════════════════╗
+         ║  LAYER 2: Conv1d(16→8, stride=2)              ║
+         ║  ──────────────────────────────               ║
+         ║  What: Combine 16 features → 8 abstract ones  ║
+         ║  Why:  Mix patterns, keep important stuff     ║
+         ║                                                ║
+         ║  Think of it like:                            ║
+         ║  - Layer 1 found many small patterns          ║
+         ║  - Layer 2 groups similar patterns together   ║
+         ║  - Creates higher-level features              ║
+         ║                                                ║
+         ║  stride=2: Compress again: 80000 → 40000      ║
+         ║                                                ║
+         ║  Input:  (1, 16,  80000)                      ║
+         ║  Output: (1, 8,   40000)   [activated w ReLU]║
+         ╚════════════════════════════════════════════════╝
+                              ↓
+         ╔════════════════════════════════════════════════╗
+         ║  LAYER 3: Conv1d(8→8, stride=2)               ║
+         ║  ──────────────────────────────               ║
+         ║  What: Refine 8 features (stay at 8)          ║
+         ║  Why:  Final compression + bottleneck!        ║
+         ║                                                ║
+         ║  CRITICAL LAYER:                              ║
+         ║  Only 8 channels × ~20 time steps = 160 dims  ║
+         ║  Must capture ALL audio info here!            ║
+         ║  This is the "bottleneck" ← forces learning  ║
+         ║                                                ║
+         ║  stride=2: Final compression: 40000 → 20000   ║
+         ║                                                ║
+         ║  Input:  (1, 8,   40000)                      ║
+         ║  Output: (1, 8,   20000)   [NO activation!]   ║
+         ╚════════════════════════════════════════════════╝
+                              ↓
+┌──────────────────────────────────────────────────────────────────┐
+│ LATENT REPRESENTATION (compressed audio essence)                 │
+│ Shape: (batch=1, channels=8, length=~20000)                     │
+│                                                                   │
+│ Compression: 160000 / 20000 = 8x smaller!                       │
+│ Total info: 8 × 20 = ~160 numbers (vs 160k originally)          │
+│                                                                   │
+│ This latent is:                                                  │
+│ ✅ Tiny (8x compression)                                         │
+│ ✅ Packed with audio info (bottleneck principle)                 │
+│ ✅ Ready for diffusion to manipulate it                          │
+│ ✅ Fast to process                                               │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 🔬 Understanding Conv1d in Detail
+
+### How Conv1d Works (Simplified)
+
+```
+WAVEFORM (sequence of audio samples):
+┌─────────────────────────────────┐
+│ s₀ s₁ s₂ s₃ s₄ s₅ s₆ s₇ s₈ ... │
+└─────────────────────────────────┘
+
+FILTER (kernel_size=4):
+┌──────────────┐
+│ w₁ w₂ w₃ w₄ │ ← These are learned weights
+└──────────────┘
+
+CONVOLUTION ACTION (stride=2):
+Step 1: [s₀, s₁, s₂, s₃] × [w₁, w₂, w₃, w₄] = output₀
+         ↑    ↑   ↑   ↑
+         These 4 samples multiplied by 4 weights, summed
+
+Step 2: [s₂, s₃, s₄, s₅] × [w₁, w₂, w₃, w₄] = output₁
+         ↑         Skip from position 0 to 2 (stride=2)
+
+Step 3: [s₄, s₅, s₆, s₇] × [w₁, w₂, w₃, w₄] = output₂
+
+...and so on
+```
+
+### Why stride=2?
+
+```
+WITHOUT stride=2 (stride=1):
+Input:  160000 samples
+Output: 159997 samples (almost same size)
+        ❌ Not much compression
+
+WITH stride=2:
+Input:  160000 samples
+Output: 80000 samples (half!)
+        ✅ Good compression
+        ✅ Processes faster
+```
+
+---
+
+## 📐 Tensor Shape Tracking (Debug Tool)
+
+When you code it, add these print statements to understand the flow:
+
+```python
+x = torch.randn(1, 1, 160000)
+print(f"Input: {x.shape}")  # torch.Size([1, 1, 160000])
+
+x = enc1(x)
+print(f"After enc1:    {x.shape}")  # torch.Size([1, 16, 80000])
+print(f"  └─ 16 filters × compression 2x")
+
+x = torch.relu(x)
+print(f"After ReLU 1:  {x.shape}")  # torch.Size([1, 16, 80000]) (unchanged)
+
+x = enc2(x)
+print(f"After enc2:    {x.shape}")  # torch.Size([1, 8, 40000])
+print(f"  └─ 8 output channels × compression 2x (total 4x)")
+
+x = torch.relu(x)
+print(f"After ReLU 2:  {x.shape}")  # torch.Size([1, 8, 40000]) (unchanged)
+
+x = enc3(x)
+print(f"After enc3:    {x.shape}")  # torch.Size([1, 8, 20000])
+print(f"  └─ Still 8 channels × compression 2x (total 8x!)")
+
+print(f"\nFinal latent: {x.shape}")
+print(f"Compression ratio: {160000 / 20000}x")
+```
+
+---
+
+## 🧮 Parameter Count Explained
+
+```
+Layer 1: Conv1d(in=1, out=16, kernel=4)
+  Weights per filter: 1 × 4 = 4
+  Biases per filter: 1
+  Total per filter: 5
+  Total for 16 filters: 5 × 16 = 80 params
+
+Layer 2: Conv1d(in=16, out=8, kernel=4)
+  Weights per filter: 16 × 4 = 64
+  Biases per filter: 1
+  Total per filter: 65
+  Total for 8 filters: 65 × 8 = 520 params
+
+Layer 3: Conv1d(in=8, out=8, kernel=4)
+  Weights per filter: 8 × 4 = 32
+  Biases per filter: 1
+  Total per filter: 33
+  Total for 8 filters: 33 × 8 = 264 params
+
+TOTAL: 80 + 520 + 264 = 864 params ✓ Tiny!
+```
+
+---
+
+## 💾 The Complete Code
+
 ```python
 import torch
 import torch.nn as nn
@@ -102,35 +288,129 @@ import torch.nn as nn
 class AudioEncoder(nn.Module):
     """
     Ultra-tiny audio encoder for Mac Mini
-    Input: (batch, 1, 160000)  # 10 sec at 16kHz
-    Output: (batch, 8, 20)      # 8 channels, 20 time steps (8x compression)
+
+    Compresses audio from 160000 samples to 8×20000 latent
+    Compression ratio: 8x
+
+    Think of it as:
+    - Layer 1: Extract features (1 → 16 channels)
+    - Layer 2: Combine features (16 → 8 channels)
+    - Layer 3: Final bottleneck (8 → 8 channels) ← LATENT!
     """
     def __init__(self):
         super().__init__()
-        # 3 conv layers with stride=2 each (total 8x compression)
-        # Layer 1: 1 → 16 channels
-        self.enc1 = nn.Conv1d(1, 16, kernel_size=4, stride=2, padding=1)
-        # Layer 2: 16 → 8 channels
-        self.enc2 = nn.Conv1d(16, 8, kernel_size=4, stride=2, padding=1)
-        # Layer 3: 8 → 8 channels
-        self.enc3 = nn.Conv1d(8, 8, kernel_size=4, stride=2, padding=1)
+
+        # === LAYER 1: Feature Extraction ===
+        # Input:  (batch, 1, 160000)  — raw waveform
+        # Output: (batch, 16, 80000)  — 16 feature maps, half length
+        #
+        # What it does:
+        #   16 different filters slide over audio
+        #   Each filter learns different features
+        #   stride=2 compresses the time dimension
+        self.enc1 = nn.Conv1d(
+            in_channels=1,      # 1 input channel (mono audio)
+            out_channels=16,    # 16 output feature maps
+            kernel_size=4,      # Filter size: 4 samples
+            stride=2,           # Skip every other position
+            padding=1           # Add padding to preserve length
+        )
+
+        # === LAYER 2: Feature Refinement ===
+        # Input:  (batch, 16, 80000)  — 16 feature maps
+        # Output: (batch, 8, 40000)   — 8 refined features
+        #
+        # What it does:
+        #   Takes 16 features → combines to 8 abstract features
+        #   Like mixing 16 colors to get 8 main colors
+        #   stride=2 compresses further
+        self.enc2 = nn.Conv1d(
+            in_channels=16,
+            out_channels=8,
+            kernel_size=4,
+            stride=2,
+            padding=1
+        )
+
+        # === LAYER 3: Bottleneck (LATENT LAYER) ===
+        # Input:  (batch, 8, 40000)   — 8 features
+        # Output: (batch, 8, 20000)   — LATENT REPRESENTATION
+        #
+        # What it does:
+        #   CRITICAL: This is the information bottleneck!
+        #   Only 8 channels × ~20K time = ~160 numbers
+        #   Forces encoder to learn essential audio patterns
+        #   No activation here - keep raw latent values
+        self.enc3 = nn.Conv1d(
+            in_channels=8,
+            out_channels=8,     # Same in/out channels
+            kernel_size=4,
+            stride=2,
+            padding=1
+        )
 
     def forward(self, x):
-        x = torch.relu(self.enc1(x))
-        x = torch.relu(self.enc2(x))
-        x = self.enc3(x)
-        return x
+        """
+        Forward pass: audio → latent
 
-# Test instantiation
-encoder = AudioEncoder()
-print(f"Encoder created with {sum(p.numel() for p in encoder.parameters())} params")
+        x: (batch, 1, 160000) audio waveform
+        returns: (batch, 8, 20000) latent representation
+        """
+        # Layer 1: Extract features
+        # (batch, 1, 160000) → (batch, 16, 80000)
+        x = self.enc1(x)
+        x = torch.relu(x)  # Keep positive activations
+
+        # Layer 2: Refine features
+        # (batch, 16, 80000) → (batch, 8, 40000)
+        x = self.enc2(x)
+        x = torch.relu(x)  # Keep positive activations
+
+        # Layer 3: Bottleneck to latent
+        # (batch, 8, 40000) → (batch, 8, 20000)
+        x = self.enc3(x)
+        # NO activation - keep raw latent
+
+        return x  # Latent representation!
+
+
+# === TEST CODE ===
+if __name__ == "__main__":
+    # Create encoder
+    encoder = AudioEncoder()
+
+    # Count parameters
+    total_params = sum(p.numel() for p in encoder.parameters())
+    print(f"✅ AudioEncoder created!")
+    print(f"   Total parameters: {total_params}")
+
+    # Test with dummy audio
+    dummy_audio = torch.randn(1, 1, 160000)
+    latent = encoder(dummy_audio)
+
+    # Print results
+    print(f"\nInput shape:  {dummy_audio.shape}")
+    print(f"Output shape: {latent.shape}")
+    compression = dummy_audio.numel() / latent.numel()
+    print(f"Compression:  {compression:.1f}x")
+    print(f"\n✅ Success! Encoder working properly!")
 ```
 
-**Verification**:
-- [ ] File `src/audio/encoder.py` exists
-- [ ] `AudioEncoder` class defined
+---
+
+## ✅ Verification Checklist
+
+After you implement Task 2.1:
+
+- [ ] File `src/audio/encoder.py` created
+- [ ] `AudioEncoder` class defined with 3 layers
 - [ ] Can instantiate: `encoder = AudioEncoder()`
-- [ ] Parameter count: ~5,000-10,000
+- [ ] Forward pass works: `latent = encoder(torch.randn(1, 1, 160000))`
+- [ ] Output shape is `(1, 8, 20000)` or very close
+- [ ] Parameter count is ~864 (or nearby, not thousands!)
+- [ ] Print shapes at each layer to verify the flow
+- [ ] Run test code without errors
+- [ ] Understand what each layer does (write a comment in your own words)
 
 ---
 
